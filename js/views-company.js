@@ -310,7 +310,7 @@ export function viewPricing(ctx) {
     if (!box) return;
     if (!f) { box.innerHTML = `<div class="muted small">${esc(F.error || 'Loading today\'s fuel prices…')}</div><button class="btn sm" id="fuelcheck">↻ Check now</button>`; }
     else {
-      const area = f.diesel.manual && f.gas.manual ? 'your own prices' : `${esc(f.diesel.manual ? f.gas.label : f.diesel.label)} average${f.week ? `, week of ${esc(f.week)}` : ''}`;
+      const area = f.diesel.manual && f.gas.manual ? 'your own prices' : `${esc(f.diesel.manual ? f.gas.label : f.diesel.label).replace(/ average$/, '')} average${f.week ? `, week of ${esc(f.week)}` : ''}`;
       const where = F.loc?.state || F.loc?.lat != null ? '' : '<div class="tiny muted">Set your shop in <a href="#/settings">Settings → Location</a> to use prices for your area.</div>';
       box.innerHTML = `<div class="fuelrow"><div><div class="tiny muted">Diesel</div><b>$${f.diesel.price.toFixed(2)}</b>/gal</div><div><div class="tiny muted">Regular gas</div><b>$${f.gas.price.toFixed(2)}</b>/gal</div>
         <button class="btn sm" id="fuelcheck" aria-label="Check for new fuel prices">↻</button></div>
