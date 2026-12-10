@@ -146,7 +146,7 @@ Photos produce a structured analysis with **ranges and a confidence for each ite
 
 **Distance to the job** is filled in from where the photo was taken (its EXIF location, when the phone saved one), otherwise from where you're standing, or from the address. It is driving distance by road from your shop (OSRM, free, no key), with a straight-line estimate when offline. Many phones and photo pickers strip the location from photos, so the phone's own location is the usual fallback.
 
-Run the fuel update by hand: `python3 tools/fetch_fuel.py` (or **Actions → Update fuel prices → Run workflow** on GitHub).
+Run the fuel update by hand: `python3 tools/fetch_fuel.py` (or **Actions → Update fuel prices → Run workflow** on GitHub). If the prices in the app are more than three weeks old, the Pricing page says so: GitHub pauses scheduled jobs in repositories with no activity for 60 days, and **Enable workflow** on that page turns it back on.
 
 ## Develop
 

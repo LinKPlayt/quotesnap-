@@ -129,7 +129,7 @@ export function viewResources(ctx) {
   function wire() {
     $$('[data-f]').forEach((b) => (b.onclick = () => { filter = viewResources.filter = b.dataset.f; draw(); }));
     $('#addw').onclick = () => { const w = newWorker({ name: `Worker ${C.workers.length + 1}` }); C.workers.push(w); viewResources.open = w.id; save(); draw(); $(`details[data-id="${w.id}"] input`)?.focus(); };
-    $('#adde').onclick = () => { const e = newEquipment($('#newtype').value); C.equipment.push(e); viewResources.open = e.id; save(); draw(); };
+    $('#adde').onclick = async () => { const e = newEquipment($('#newtype').value); C.equipment.push(e); viewResources.open = e.id; C.sample = false; await ctx.autoFuelNow?.(); save(); draw(); };
     $$('[data-delw]').forEach((b) => (b.onclick = async () => { if (!(await ctx.ask(`Remove ${C.workers[+b.dataset.delw].name || 'this worker'}?`, { ok: 'Yes', danger: true }))) return; C.workers.splice(+b.dataset.delw, 1); save(); draw(); }));
     $$('[data-dele]').forEach((b) => (b.onclick = async () => { if (!(await ctx.ask(`Remove ${C.equipment[+b.dataset.dele].name}?`, { ok: 'Yes', danger: true }))) return; C.equipment.splice(+b.dataset.dele, 1); save(); draw(); }));
     $$('[data-adda]').forEach((b) => (b.onclick = () => { const e = C.equipment[+b.dataset.adda]; (e.attachments ||= []).push({ type: 'plow', name: '' }); viewResources.open = e.id; save(); draw(); }));
@@ -225,7 +225,7 @@ export function viewPricing(ctx) {
   const { app, S, esc, $, $$ } = ctx;
   const pb = S.pricebook;
   // auto.* fields show the normal value as a hint, and an empty box means "use the normal value"
-  const n = (label, path, suffix = '') => { const ph = path.startsWith('auto.') ? DEFAULT_PROFILE[path.slice(5)] ?? '' : ''; const v = ctx.getPath(pb, path); return `<label class="f">${label}${suffix ? ` <span class="muted">(${suffix})</span>` : ''}<input type="number" inputmode="decimal" step="any" data-c="${path}" data-type="num" value="${v === undefined || v === null || (ph !== '' && v === 0) ? '' : v}" ${ph !== '' ? `placeholder="${ph}"` : ''}></label>`; };
+  const n = (label, path, suffix = '') => { const ph = path.startsWith('auto.') ? DEFAULT_PROFILE[path.slice(5)] ?? '' : ''; const v = ctx.getPath(pb, path); return `<label class="f"><span>${label}${suffix ? ` <span class="muted">(${suffix})</span>` : ''}</span><input type="number" inputmode="decimal" step="any" data-c="${path}" data-type="num" value="${v === undefined || v === null || (ph !== '' && v === 0) ? '' : v}" ${ph !== '' ? `placeholder="${ph}"` : ''}></label>`; };
   // everything but the basics is folded: most people only ever change the first card
   const sec = (icon, title, hint, body, note = '') => `<details class="card fold pfold"><summary><span class="ps-t">${icon} ${title}</span><span class="tiny muted ps-h">${hint}</span></summary><div class="grid g2" style="margin-top:.6rem">${body}</div>${note}</details>`;
   app.innerHTML = `
@@ -314,10 +314,15 @@ export function viewPricing(ctx) {
       const where = F.loc?.state || F.loc?.lat != null ? '' : '<div class="tiny muted">Set your shop in <a href="#/settings">Settings → Location</a> to use prices for your area.</div>';
       box.innerHTML = `<div class="fuelrow"><div><div class="tiny muted">Diesel</div><b>$${f.diesel.price.toFixed(2)}</b>/gal</div><div><div class="tiny muted">Regular gas</div><b>$${f.gas.price.toFixed(2)}</b>/gal</div>
         <button class="btn sm" id="fuelcheck" aria-label="Check for new fuel prices">↻</button></div>
-        <div class="tiny muted">⛽ ${area}. Source: U.S. Energy Information Administration (updated weekly).</div>${where}${F.error ? `<div class="tiny muted">${esc(F.error)}</div>` : ''}`;
+        <div class="tiny muted">⛽ ${area}. Source: U.S. Energy Information Administration (updated weekly).</div>${where}${stale(f)}${F.error ? `<div class="tiny muted">${esc(F.error)}</div>` : ''}`;
     }
     const fc = $('#fuelcheck');
     if (fc) fc.onclick = async () => { fc.disabled = true; await ctx.refreshFuel({ force: true, quiet: true }); drawFuel(); drawLog(); };
+  };
+  const stale = (f) => {
+    if (!f?.week || (f.diesel.manual && f.gas.manual)) return '';
+    const days = Math.floor((Date.now() - new Date(f.week + 'T12:00:00').getTime()) / 864e5);
+    return days > 20 ? `<div class="callout small" style="margin-top:.4rem">⚠ These prices are ${Math.floor(days / 7)} weeks old. The daily price update may have stopped: on GitHub, open the repository's Actions tab → Update fuel prices → Enable workflow / Run workflow. Or type your own prices below.</div>` : '';
   };
   const drawLog = () => {
     if (!$('#autolog')) return; // left the page while waiting
@@ -370,6 +375,18 @@ export function viewPricing(ctx) {
   const unbind = bind(ctx, app, () => S.pricebook, () => ctx.savePricebook(), (path) => {
     if (path === 'travel.perMile' || path === 'equipmentDefaults.fuel') ((S.pricebook.auto ||= {}).manual ||= {})[path] = true;
     if (path.startsWith('auto.pumpPrice')) { ctx.pickFuel(); drawFuel(); }
+    if (/^auto\.(pumpPrice|truckMpg|truckFuel|vehicles|wearPerMile|daily)/.test(path)) {
+      clearTimeout(viewPricing.t);
+      viewPricing.t = setTimeout(async () => {
+        const done = (await ctx.autoFuelNow?.()) || [];
+        for (const c of done) {
+          if (c.target !== 'pb') continue;
+          const inp = document.querySelector(`[data-c="${c.path}"]`);
+          if (inp && document.activeElement !== inp) inp.value = c.to;
+        }
+        if (done.length) { drawLog(); ctx.toast(`Updated ${done.length} fuel-based cost${done.length === 1 ? '' : 's'}`); }
+      }, 900);
+    }
     example();
   });
   const onTerms = () => { S.pricebook.terms = $('#terms').value; ctx.savePricebook(); };

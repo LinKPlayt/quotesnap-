@@ -283,6 +283,8 @@ async function openHelp() {
 
 async function startOnboarding() {
   const goal = await runOnboarding({ S, saveSettings, saveCompany, getPosition, reverseGeocode, geocode, applyTextSize, speak });
+  // their own machines and shop are in now: price fuel for them right away
+  refreshFuel({ quiet: true }).then(() => autoFuelNow()).catch(() => {});
   if (goal === 'sample') {
     if (!S.estimates.some((e) => e.customer.name === 'Dana Whitfield')) await loadDemo();
     const demo = S.estimates.find((e) => e.customer.name === 'Dana Whitfield');
@@ -536,13 +538,19 @@ async function applyPricing(changes, why = 'Auto pricing') {
     if (c.target === 'pb') delete manual[c.path];
     else if (c.field === 'fuel') { const eq = S.company.equipment.find((x) => x.id === c.eqId); if (eq) eq.fuelManual = false; }
   }
-  if (done.some((c) => c.target === 'equip')) S.company.sample = false;
   logAuto(done, why);
   await saveCompany();
   await savePricebook();
   return done;
 }
 function suggestNow() { return suggestPricing(S.company, S.pricebook, pickNow(), profileOf(S.pricebook)); }
+// Fuel-based costs follow today's price as soon as something they depend on changes
+// (a machine added, a truck's mpg typed in), instead of waiting for tomorrow's update.
+async function autoFuelNow() {
+  if (!FUEL.data || !profileOf(S.pricebook).daily) return [];
+  const done = await applyPricing(suggestNow().filter((c) => c.auto), 'Fuel costs (after a change)');
+  return done;
+}
 
 async function refreshFuel({ force = false, quiet = false } = {}) {
   if (FUEL.loading) return FUEL.loading;
@@ -878,12 +886,19 @@ function viewList(filter) {
 }
 
 function exportCsv() {
-  const head = ['Quote', 'Created', 'Status', 'Division', 'Customer', 'Phone', 'Email', 'Address', 'Job', 'Option', 'Total', 'Est. profit', 'Margin %', 'Scheduled'];
-  const rows = S.estimates.filter((e) => !isEmptyDraft(e)).map((e) => [
-    e.number, e.createdAt.slice(0, 10), e.status, e.job.division, e.customer.name, e.customer.phone, e.customer.email, e.customer.address,
-    e.summary?.title, e.summary?.option, e.summary?.total, Math.round(e.summary?.profit || 0), e.summary?.margin, e.scheduledFor || '',
-  ]);
-  const csv = [head, ...rows].map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+  const head = ['Quote', 'Created', 'Status', 'Division', 'Customer', 'Phone', 'Email', 'Address', 'Job', 'Option', 'Total', 'Est. profit', 'Margin %', 'Scheduled', 'Actual cost', 'Actual profit'];
+  const rows = S.estimates.filter((e) => !isEmptyDraft(e)).map((e) => {
+    const cost = +e.actual?.totalCost > 0 ? +e.actual.totalCost : '';
+    const price = +e.actual?.price > 0 ? +e.actual.price : e.summary?.total;
+    return [
+      e.number, e.createdAt.slice(0, 10), e.status, e.job.division, e.customer.name, e.customer.phone, e.customer.email, e.customer.address,
+      e.summary?.title, e.summary?.option, e.summary?.total, Math.round(e.summary?.profit || 0), e.summary?.margin, e.scheduledFor || '',
+      cost, cost !== '' ? Math.round(price - cost) : '',
+    ];
+  });
+  // text starting with = + - @ would run as a formula in Excel / Sheets: make it plain text
+  const cell = (v) => { let t = String(v ?? ''); if (typeof v === 'string' && /^[=+\-@\t\r]/.test(t)) t = "'" + t; return `"${t.replace(/"/g, '""')}"`; };
+  const csv = [head, ...rows].map((r) => r.map(cell).join(',')).join('\n');
   download(new Blob([csv], { type: 'text/csv' }), `quotesnap-${today()}.csv`);
 }
 
@@ -1463,17 +1478,21 @@ function renderActual() {
   box.innerHTML = `<h3>📋 Actual job</h3>
     <div class="tiny muted">The original estimate was saved on ${fmtDate(e.original.at)}. Enter what really happened; the comparison and the rate suggestions in <a href="#/rates">Production Rates</a> update.</div>
     <div class="grid g2" style="margin-top:.5rem">
-      ${f('Actual workers', 'workers')}${f('Who worked', 'workerNames', 'text', 'Names')}
+      ${f('How many people worked', 'workers')}${f('Total labor-hours', 'laborHours', 'number', 'e.g. 24')}
       ${f('Start', 'start', 'datetime-local')}${f('Finish', 'finish', 'datetime-local')}
-      ${f('Labor-hours', 'laborHours')}${f('Equipment hours', 'equipmentHours')}
+      <label class="f">How did it go?<select data-act="difficulty">${['easier than expected', 'as expected', 'harder than expected', 'much harder'].map((d) => opt(d, cap(d), a.difficulty)).join('')}</select></label>
+      ${f('Total cost ($)', 'totalCost', 'number', 'optional')}
+    </div>
+    <details class="fold" ${renderActual.more ? 'open' : ''} id="actmore"><summary>More details (fuel, dump fees, weather, notes)</summary>
+    <div class="grid g2" style="margin-top:.5rem">
+      ${f('Who worked', 'workerNames', 'text', 'Names')}${f('Equipment hours', 'equipmentHours')}
       ${f('Equipment used', 'equipment', 'text', 'Bucket truck, chipper…')}${f('Travel time (h)', 'travelHours')}
       ${f('Fuel ($)', 'fuel')}${f('Disposal ($)', 'disposal')}
-      ${f('Materials ($)', 'materials')}${f('Total cost ($)', 'totalCost')}
-      ${f('Selling price ($)', 'price')}
-      <label class="f">Difficulty<select data-act="difficulty">${['easier than expected', 'as expected', 'harder than expected', 'much harder'].map((d) => opt(d, cap(d), a.difficulty)).join('')}</select></label>
+      ${f('Materials ($)', 'materials')}${f('Selling price ($)', 'price')}
       ${f('Weather', 'weather', 'text', 'Dry, rain, frozen ground…')}${f('Problems encountered', 'problems', 'text', 'Hidden rot, blocked access…')}
     </div>
     <label class="f" style="margin-top:.5rem">Notes<textarea data-act="notes" style="min-height:60px">${esc(a.notes || '')}</textarea></label>
+    </details>
     <h3>Estimated vs actual</h3>
     <table class="t"><tr><th>Item</th><th class="n">Estimated</th><th class="n">Actual</th><th class="n">Diff</th></tr>
     ${rows.map((r) => { const fm = (v) => (v === null || v === undefined ? '—' : r.unit === '$' ? money(v) : `${v}${r.unit ? ' ' + r.unit : ''}`); return `<tr><td>${esc(r.label)}</td><td class="n">${fm(r.est)}</td><td class="n">${fm(r.act)}</td><td class="n ${r.pct !== null && Math.abs(r.pct) > 10 ? 'bad' : ''}">${r.diff === null ? '' : `${r.diff > 0 ? '+' : ''}${r.unit === '$' ? money(r.diff) : r.diff}${r.pct !== null ? ` (${r.pct > 0 ? '+' : ''}${r.pct}%)` : ''}`}</td></tr>`; }).join('')}</table>`;
@@ -1486,6 +1505,8 @@ function renderActual() {
   };
   box.oninput = onAct;
   box.onchange = onAct;
+  const more = $('#actmore');
+  if (more) more.ontoggle = () => { renderActual.more = more.open; };
 }
 
 function renderSchedule() {
@@ -1987,18 +2008,18 @@ function openSend(e, onUpdate) {
 }
 
 function openSign(e, onUpdate) {
-  const { options, sel } = compute(e);
+  const { options, sel, pb } = compute(e);
   const m = $('#modal');
   m.innerHTML = `<div class="mb">
     <h2>Customer acceptance</h2>
     <p class="muted small">Hand the phone to the customer. They pick an option and sign to approve the work.</p>
-    ${options.map((o) => `<label class="opt" style="display:flex;gap:.6rem;align-items:center;margin-bottom:.4rem"><input type="radio" name="o" value="${o.id}" ${o.id === sel.id ? 'checked' : ''}>
-      <span style="flex:1"><b>${esc(o.name)}</b><br><span class="small muted">${esc(o.blurb || jobTitle(e.job))}</span></span><b>${money(o.est.price)}</b></label>`).join('')}
+    ${options.map((o) => `<label class="opt signopt"><input type="radio" name="o" value="${o.id}" ${o.id === sel.id ? 'checked' : ''}>
+      <span class="so-t"><b>${esc(o.name)}</b><span class="tiny muted">${esc(o.blurb || jobTitle(e.job))}</span></span><b>${money(o.est.price)}</b></label>`).join('')}
     <label class="f" style="margin:.5rem 0">Printed name<input id="sname" value="${esc(e.customer.name)}"></label>
     <div class="row small muted"><span>Sign below</span><div class="spacer"></div><button class="btn sm" id="clr">Clear</button></div>
-    <canvas class="sig" id="sig"></canvas>
-    <p class="small muted">By signing, I accept this quote and the terms: ${esc(S.pricebook.terms)}</p>
-    <div class="row"><button class="btn danger" id="decline">Customer declined</button><div class="spacer"></div><button class="btn" data-close>Cancel</button><button class="btn primary" id="accept">Accept & sign</button></div></div>`;
+    <canvas class="sig" id="sig" aria-label="Signature box: sign here with your finger" role="img"></canvas>
+    <details class="fold small" style="margin-top:.4rem"><summary>By signing, I accept this quote and its terms (tap to read)</summary><p class="small muted">${esc(pb.terms)}</p></details>
+    <div class="row signbar"><button class="btn danger" id="decline">Customer declined</button><div class="spacer"></div><button class="btn" data-close>Cancel</button><button class="btn primary" id="accept">Accept & sign</button></div></div>`;
   m.showModal();
   const c = $('#sig');
   const ratio = window.devicePixelRatio || 1;
@@ -2019,7 +2040,7 @@ function openSign(e, onUpdate) {
   $('[data-close]', m).onclick = () => m.close();
   $('#decline').onclick = () => { setStatus(e, 'declined'); onUpdate(); m.close(); toast('Marked declined'); };
   $('#accept').onclick = () => {
-    if (!inked) { toast('Please sign first'); return; }
+    if (!inked) { toast('Please sign in the box first'); c.scrollIntoView({ behavior: 'smooth', block: 'center' }); c.classList.add('need'); setTimeout(() => c.classList.remove('need'), 1600); return; }
     e.selectedOption = $('input[name=o]:checked', m).value;
     e.signature = c.toDataURL('image/png');
     e.signedName = $('#sname').value;
@@ -2175,7 +2196,7 @@ async function viewDoc(id, type) {
 
 function pageCtx() {
   return { app, S, $, $$, esc, toast, money, setPath, getPath, saveCompany, savePricebook, ask, setLeaving: (fn) => { leaving = fn; },
-    fuel: () => FUEL, refreshFuel, pickFuel: pickNow, suggest: suggestNow, applyPricing, fuelUse };
+    fuel: () => FUEL, refreshFuel, pickFuel: pickNow, suggest: suggestNow, applyPricing, fuelUse, autoFuelNow };
 }
 
 // ---------------------------------------------------------------- price book (legacy view, replaced by Pricing Settings)
@@ -2423,6 +2444,7 @@ async function loadDemo() {
     e.status = status;
     if (status !== 'draft') e.sentAt = at;
     if (status === 'scheduled') { e.acceptedAt = new Date().toISOString(); e.scheduledFor = inDays(3); }
+    if (status !== 'draft') await lockPrices(e);
     await persist(e);
   }
   await saveSettings();
@@ -2438,7 +2460,7 @@ async function boot() {
   window.addEventListener('hashchange', route);
   await route();
   window.__qsStarted = true;
-  setTimeout(() => refreshFuel().catch(() => {}), 1500);
+  setTimeout(() => refreshFuel({ quiet: !S.settings.onboarded }).catch(() => {}), 1500);
   if (!S.settings.onboarded) setTimeout(startOnboarding, 300);
   if (!(await kv.persistent())) {
     const bar = document.createElement('div');
