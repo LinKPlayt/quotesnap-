@@ -123,6 +123,15 @@ async function addPhotos(est, files) {
 
 // ---------------------------------------------------------------- estimate helpers
 
+// What a quote starts as when nothing else says (the photo AI changes it when it is sure):
+// the kind of work the company does, or for tree + snow companies, the season.
+function defaultDivision() {
+  const w = S.settings.work;
+  if (w === 'tree' || w === 'snow') return w;
+  const m = new Date().getMonth();
+  return m >= 10 || m <= 2 ? 'snow' : 'tree';
+}
+
 function newEstimate(division = 'tree', customer) {
   return {
     id: uid(),
@@ -676,7 +685,10 @@ async function routeNow(my) {
   window.scrollTo(0, 0);
   if (name === 'dashboard') return viewDashboard();
   if (name === 'new') {
-    const e = newEstimate(q.get('d') || 'tree', q.get('c') ? JSON.parse(q.get('c')) : null);
+    let cust = null;
+    try { cust = q.get('c') ? JSON.parse(q.get('c')) : null; } catch { cust = null; } // a damaged link still opens a blank quote
+    const d = q.get('d');
+    const e = newEstimate(d === 'tree' || d === 'snow' ? d : defaultDivision(), cust && typeof cust === 'object' ? cust : null);
     await saveSettings();
     await persist(e);
     // they already went to another screen: drop this blank draft instead of yanking them back to it
@@ -698,7 +710,7 @@ async function routeNow(my) {
 async function createFromPhotos(files) {
   if (!files.length) return;
   toast('📸 Saving photos…');
-  const e = newEstimate('tree');
+  const e = newEstimate(defaultDivision());
   await addPhotos(e, files);
   logHistory(e, `Snapped ${e.photos.length} photo(s)`);
   await saveSettings();
@@ -875,7 +887,7 @@ function viewList(filter) {
   app.innerHTML = `
     <div class="row" style="margin-bottom:.75rem"><h1>Quotes</h1><div class="spacer"></div>
       <button class="btn sm" id="csv">Export CSV</button></div>
-    <input id="q" placeholder="Search name, address, quote #…" style="margin-bottom:.6rem">
+    <input id="q" type="search" aria-label="Search quotes" placeholder="Search name, address, quote #…" style="margin-bottom:.6rem">
     <div class="chips filters" style="margin-bottom:.75rem" role="tablist" aria-label="Filter quotes by stage">
       ${['all', ...STATUSES].map((s) => { const n = s === 'all' ? S.estimates.length : S.estimates.filter((x) => x.status === s).length; return `<a class="chip ${s === filter ? 'on' : ''}" role="tab" aria-selected="${s === filter}" href="#/estimates?s=${s}">${cap(s)}${n ? ` <span class="cnt">${n}</span>` : ''}</a>`; }).join('')}
     </div>
@@ -1448,8 +1460,8 @@ function renderAdjustments() {
   const e = ED.est;
   $('#adjs').innerHTML = e.adjustments.length
     ? e.adjustments.map((a, i) => `<div class="row" style="margin-bottom:.4rem">
-        <input data-k="adjustments.${i}.label" value="${esc(a.label)}" placeholder="Description" style="flex:2">
-        <input data-k="adjustments.${i}.amount" data-type="num" type="number" inputmode="decimal" value="${a.amount || ''}" placeholder="$" style="flex:1">
+        <input data-k="adjustments.${i}.label" value="${esc(a.label)}" placeholder="Description" aria-label="Extra charge description" style="flex:2">
+        <input data-k="adjustments.${i}.amount" data-type="num" type="number" inputmode="decimal" aria-label="Extra charge amount in dollars" value="${a.amount || ''}" placeholder="$" style="flex:1">
         <button class="btn sm" data-rmadj="${i}" aria-label="Remove">✕</button></div>`).join('')
     : '<div class="muted small">Add-ons like “Remove 2 extra limbs over shed: $150”, or a negative amount for credits.</div>';
   $$('[data-rmadj]').forEach((b) => (b.onclick = () => { e.adjustments.splice(+b.dataset.rmadj, 1); renderAdjustments(); changed(); }));
@@ -1959,7 +1971,7 @@ function openSend(e, onUpdate) {
   m.innerHTML = `<div class="mb">
     <h2>Send to ${esc(e.customer.name || 'customer')}</h2>
     <div class="seg" style="margin-bottom:.6rem;flex-wrap:wrap">${kinds.map(([k, l]) => `<button class="${k === kind ? 'on' : ''}" data-msg="${k}">${l}</button>`).join('')}</div>
-    <textarea id="msg" style="min-height:200px">${esc(msgFor(kind))}</textarea>
+    <textarea id="msg" aria-label="Message to the customer" style="min-height:200px">${esc(msgFor(kind))}</textarea>
     <div class="actions" style="margin-top:.6rem">
       <button class="btn primary" data-via="pdfshare" style="grid-column:1/-1">Preparing PDF…</button>
       <button class="btn" data-via="sms">💬 Text</button>
@@ -2373,7 +2385,8 @@ function viewSettings() {
       st.geo.shop.state = stateFrom(st.geo.shop.label) || null;
       await saveSettings();
       refreshFuel({ quiet: true }).catch(() => {});
-      $('#shoplbl').textContent = 'Shop: ' + (st.geo.shop.label || `${st.geo.shop.lat.toFixed(4)}, ${st.geo.shop.lon.toFixed(4)}`);
+      const sl = $('#shoplbl');
+      if (sl) sl.textContent = 'Shop: ' + (st.geo.shop.label || `${st.geo.shop.lat.toFixed(4)}, ${st.geo.shop.lon.toFixed(4)}`);
       toast('📍 Shop location saved');
     } catch (err) { toast(err.message, 4000); }
   };

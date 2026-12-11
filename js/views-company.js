@@ -72,7 +72,7 @@ export function viewResources(ctx) {
 
       <div class="card"><div class="row" style="margin-bottom:.5rem"><h2 style="margin:0">🚜 Equipment</h2><div class="spacer"></div>
           <div class="seg">${['all', 'tree', 'snow'].map((k) => `<button data-f="${k}" class="${filter === k ? 'on' : ''}">${{ all: 'All', tree: 'Tree', snow: 'Snow' }[k]}</button>`).join('')}</div></div>
-        <div class="row" style="margin-bottom:.6rem"><select id="newtype" style="flex:1">${['tree', 'snow', 'both'].map((cat) => `<optgroup label="${{ tree: 'Tree equipment', snow: 'Snow equipment', both: 'Tree & snow' }[cat]}">${Object.entries(EQUIPMENT_TYPES).filter(([, t]) => t.cat === cat).map(([k, t]) => opt(k, t.label, '')).join('')}</optgroup>`).join('')}</select>
+        <div class="row" style="margin-bottom:.6rem"><select id="newtype" style="flex:1" aria-label="Type of equipment to add">${['tree', 'snow', 'both'].map((cat) => `<optgroup label="${{ tree: 'Tree equipment', snow: 'Snow equipment', both: 'Tree & snow' }[cat]}">${Object.entries(EQUIPMENT_TYPES).filter(([, t]) => t.cat === cat).map(([k, t]) => opt(k, t.label, '')).join('')}</optgroup>`).join('')}</select>
           <button class="btn sm primary" id="adde">+ Add equipment</button></div>
         ${eq.length ? eq.map(({ e, i }) => `
           <details class="res-item ${e.availability !== 'available' ? 'inactive' : ''}" ${viewResources.open === e.id ? 'open' : ''} data-id="${e.id}">
@@ -94,8 +94,8 @@ export function viewResources(ctx) {
               <div class="chips" style="align-items:end">${chk('Operator required', `equipment.${i}.operator`, e.operator)}</div>
             </div>
             <h3>Attachments</h3>
-            ${(e.attachments || []).map((a, j) => `<div class="row" style="margin-bottom:.35rem"><select data-c="equipment.${i}.attachments.${j}.type" style="width:auto">${Object.entries(ATTACHMENT_TYPES).map(([k, l]) => opt(k, l, a.type)).join('')}</select>
-              <input data-c="equipment.${i}.attachments.${j}.name" value="${esc(a.name || '')}" placeholder="e.g. 9-foot plow" style="flex:1"><button class="btn sm" data-dela="${i}.${j}" aria-label="Remove attachment">✕</button></div>`).join('') || '<div class="muted small">None</div>'}
+            ${(e.attachments || []).map((a, j) => `<div class="row" style="margin-bottom:.35rem"><select data-c="equipment.${i}.attachments.${j}.type" style="width:auto" aria-label="Attachment type">${Object.entries(ATTACHMENT_TYPES).map(([k, l]) => opt(k, l, a.type)).join('')}</select>
+              <input data-c="equipment.${i}.attachments.${j}.name" value="${esc(a.name || '')}" placeholder="e.g. 9-foot plow" aria-label="Attachment name" style="flex:1"><button class="btn sm" data-dela="${i}.${j}" aria-label="Remove attachment">✕</button></div>`).join('') || '<div class="muted small">None</div>'}
             <div class="row" style="margin-top:.5rem"><button class="btn sm" data-adda="${i}">+ Attachment</button><div class="spacer"></div><button class="btn sm danger" data-dele="${i}">Remove equipment</button></div>
           </details>`).join('') : '<div class="empty">No equipment in this group.</div>'}
         <p class="tiny muted">Equipment you don't own (for example a crane) is priced as a rental from <a href="#/pricebook">Pricing</a> and flagged on the quote.</p>
@@ -129,14 +129,14 @@ export function viewResources(ctx) {
   function wire() {
     $$('[data-f]').forEach((b) => (b.onclick = () => { filter = viewResources.filter = b.dataset.f; draw(); }));
     $('#addw').onclick = () => { const w = newWorker({ name: `Worker ${C.workers.length + 1}` }); C.workers.push(w); viewResources.open = w.id; save(); draw(); $(`details[data-id="${w.id}"] input`)?.focus(); };
-    $('#adde').onclick = async () => { const e = newEquipment($('#newtype').value); C.equipment.push(e); viewResources.open = e.id; C.sample = false; await ctx.autoFuelNow?.(); save(); draw(); };
-    $$('[data-delw]').forEach((b) => (b.onclick = async () => { if (!(await ctx.ask(`Remove ${C.workers[+b.dataset.delw].name || 'this worker'}?`, { ok: 'Yes', danger: true }))) return; C.workers.splice(+b.dataset.delw, 1); save(); draw(); }));
-    $$('[data-dele]').forEach((b) => (b.onclick = async () => { if (!(await ctx.ask(`Remove ${C.equipment[+b.dataset.dele].name}?`, { ok: 'Yes', danger: true }))) return; C.equipment.splice(+b.dataset.dele, 1); save(); draw(); }));
+    $('#adde').onclick = async () => { const e = newEquipment($('#newtype').value); C.equipment.push(e); viewResources.open = e.id; C.sample = false; await ctx.autoFuelNow?.(); save(); if ($('#addw')) draw(); };
+    $$('[data-delw]').forEach((b) => (b.onclick = async () => { if (!(await ctx.ask(`Remove ${C.workers[+b.dataset.delw].name || 'this worker'}?`, { ok: 'Yes', danger: true }))) return; if (!$('#addw')) return; /* left the page while the question was open */ C.workers.splice(+b.dataset.delw, 1); save(); draw(); }));
+    $$('[data-dele]').forEach((b) => (b.onclick = async () => { if (!(await ctx.ask(`Remove ${C.equipment[+b.dataset.dele].name}?`, { ok: 'Yes', danger: true }))) return; if (!$('#addw')) return; /* left the page while the question was open */ C.equipment.splice(+b.dataset.dele, 1); save(); draw(); }));
     $$('[data-adda]').forEach((b) => (b.onclick = () => { const e = C.equipment[+b.dataset.adda]; (e.attachments ||= []).push({ type: 'plow', name: '' }); viewResources.open = e.id; save(); draw(); }));
     $$('[data-dela]').forEach((b) => (b.onclick = () => { const [i, j] = b.dataset.dela.split('.').map(Number); C.equipment[i].attachments.splice(j, 1); viewResources.open = C.equipment[i].id; save(); draw(); }));
     $$('details.res-item').forEach((d) => d.addEventListener('toggle', () => { if (d.open) viewResources.open = d.dataset.id; }));
     const se = $('#startempty');
-    if (se) se.onclick = async () => { if (!(await ctx.ask('Remove the sample workers and equipment?', { ok: 'Yes', danger: true }))) return; C.workers = []; C.equipment = []; C.sample = false; save(); draw(); };
+    if (se) se.onclick = async () => { if (!(await ctx.ask('Remove the sample workers and equipment?', { ok: 'Yes', danger: true }))) return; if (!$('#addw')) return; /* left the page while the question was open */ C.workers = []; C.equipment = []; C.sample = false; save(); draw(); };
   }
   draw();
 }
@@ -159,7 +159,7 @@ export function viewRates(ctx) {
   const draw = () => {
     const sugg = rateSuggestions(S.estimates, C);
     const done = S.estimates.filter((e) => e.actual && e.original);
-    const multTable = (group, title, cols = false) => `<h3>${title}</h3><table class="t">${Object.entries(M[group]).map(([k, m]) => `<tr><td>${esc(m.label)}${cols ? ` <span class="badge">${esc(m.group)}</span>${m.division !== 'both' ? ` <span class="badge ${m.division}">${m.division}</span>` : ''}` : ''}</td><td class="n" style="width:110px"><input type="number" step="0.01" data-c="multipliers.${group}.${k}.value" data-type="num" value="${m.value}"></td></tr>`).join('')}</table>`;
+    const multTable = (group, title, cols = false) => `<h3>${title}</h3><table class="t">${Object.entries(M[group]).map(([k, m]) => `<tr><td>${esc(m.label)}${cols ? ` <span class="badge">${esc(m.group)}</span>${m.division !== 'both' ? ` <span class="badge ${m.division}">${m.division}</span>` : ''}` : ''}</td><td class="n" style="width:110px"><input type="number" step="0.01" data-c="multipliers.${group}.${k}.value" data-type="num" value="${m.value}" aria-label="${esc(m.label)} multiplier"></td></tr>`).join('')}</table>`;
     const rateCard = (r, i) => `
       <details class="res-item" ${viewRates.open === r.id ? 'open' : ''} data-id="${r.id}">
         <summary><b>${esc(r.task)}</b> <span class="muted small">· ${esc(rateWords(r))} · ${r.minCrew === r.recCrew ? `${r.minCrew} ${r.minCrew === 1 ? 'person' : 'people'}` : `${r.minCrew}–${r.recCrew} people`}</span></summary>
@@ -202,11 +202,12 @@ export function viewRates(ctx) {
           ${multTable('snowDepth', 'Snow: depth')}
         </div>
       </div>`;
-    $('#resetrates').onclick = async () => { if (!(await ctx.ask('Reset all production rates to the defaults?', { ok: 'Yes', danger: true }))) return; C.rates = structuredClone(DEFAULT_RATES); ctx.saveCompany(); draw(); };
-    $('#resetmult').onclick = async () => { if (!(await ctx.ask('Reset all multipliers to the defaults?', { ok: 'Yes', danger: true }))) return; C.multipliers = structuredClone(DEFAULT_MULTIPLIERS); ctx.saveCompany(); draw(); };
+    $('#resetrates').onclick = async () => { if (!(await ctx.ask('Reset all production rates to the defaults?', { ok: 'Yes', danger: true }))) return; if (!$('#resetrates')) return; /* left the page while the question was open */ C.rates = structuredClone(DEFAULT_RATES); ctx.saveCompany(); draw(); };
+    $('#resetmult').onclick = async () => { if (!(await ctx.ask('Reset all multipliers to the defaults?', { ok: 'Yes', danger: true }))) return; if (!$('#resetrates')) return; /* left the page while the question was open */ C.multipliers = structuredClone(DEFAULT_MULTIPLIERS); ctx.saveCompany(); draw(); };
     $$('[data-apply]').forEach((b) => (b.onclick = async () => {
       const s = sugg[+b.dataset.apply];
-      if (!(await ctx.ask(`Change "${s.task}" from ${s.current} to ${s.suggested} ${s.unit} per hour?\n\n${s.why}`, { title: 'Apply suggested rate?', ok: 'Apply' }))) return;
+      const words = (rate) => rateWords({ rate: +rate, unit: s.unit, baseTime: 0 });
+      if (!(await ctx.ask(`Change "${s.task}" from ${words(s.current)} to ${words(s.suggested)}?\n\n${s.why}`, { title: 'Apply suggested rate?', ok: 'Apply' }))) return; if (!$('#resetrates')) return; // left the page while the question was open
       applySuggestion(C, s);
       ctx.saveCompany();
       ctx.toast('Rate updated and logged');
@@ -297,8 +298,8 @@ export function viewPricing(ctx) {
         </div>
         <h3>Rental rates</h3>
         <table class="t"><tr><th>Equipment</th><th class="n">$/hr</th><th class="n">Min hrs</th></tr>
-        ${Object.entries(pb.equipment).map(([k, q]) => `<tr><td>${esc(q.label)}</td><td><input type="number" step="any" data-c="equipment.${k}.rate" data-type="num" value="${q.rate}"></td><td><input type="number" step="any" data-c="equipment.${k}.min" data-type="num" value="${q.min}"></td></tr>`).join('')}</table></details>
-      <details class="card fold pfold" style="grid-column:1/-1"><summary><span class="ps-t">📄 Terms on the quote</span><span class="tiny muted ps-h">the small print customers see</span></summary><textarea id="terms" style="min-height:110px;margin-top:.6rem">${esc(pb.terms)}</textarea></details>
+        ${Object.entries(pb.equipment).map(([k, q]) => `<tr><td>${esc(q.label)}</td><td><input type="number" step="any" data-c="equipment.${k}.rate" data-type="num" value="${q.rate}" aria-label="${esc(q.label)} rental, dollars per hour"></td><td><input type="number" step="any" data-c="equipment.${k}.min" data-type="num" value="${q.min}" aria-label="${esc(q.label)} rental, minimum hours"></td></tr>`).join('')}</table></details>
+      <details class="card fold pfold" style="grid-column:1/-1"><summary><span class="ps-t">📄 Terms on the quote</span><span class="tiny muted ps-h">the small print customers see</span></summary><textarea id="terms" aria-label="Terms on the quote" style="min-height:110px;margin-top:.6rem">${esc(pb.terms)}</textarea></details>
     </div>`;
   // ---- auto pricing
   const P = () => ctx.S.pricebook;
@@ -310,14 +311,15 @@ export function viewPricing(ctx) {
     if (!box) return;
     if (!f) { box.innerHTML = `<div class="muted small">${esc(F.error || 'Loading today\'s fuel prices…')}</div><button class="btn sm" id="fuelcheck">↻ Check now</button>`; }
     else {
-      const area = f.diesel.manual && f.gas.manual ? 'your own prices' : `${esc(f.diesel.manual ? f.gas.label : f.diesel.label).replace(/ average$/, '')} average${f.week ? `, week of ${esc(f.week)}` : ''}`;
+      const lab = (x) => (x.manual ? 'your price' : `${esc(x.label).replace(/ average$/, '')} average`);
+      const area = f.diesel.manual && f.gas.manual ? 'your own prices' : f.diesel.label === f.gas.label || f.diesel.manual || f.gas.manual ? `${lab(f.diesel.manual ? f.gas : f.diesel)}${f.week ? `, week of ${esc(f.week)}` : ''}` : `Diesel: ${lab(f.diesel)} · Gas: ${lab(f.gas)}${f.week ? `, week of ${esc(f.week)}` : ''}`;
       const where = F.loc?.state || F.loc?.lat != null ? '' : '<div class="tiny muted">Set your shop in <a href="#/settings">Settings → Location</a> to use prices for your area.</div>';
       box.innerHTML = `<div class="fuelrow"><div><div class="tiny muted">Diesel</div><b>$${f.diesel.price.toFixed(2)}</b>/gal</div><div><div class="tiny muted">Regular gas</div><b>$${f.gas.price.toFixed(2)}</b>/gal</div>
         <button class="btn sm" id="fuelcheck" aria-label="Check for new fuel prices">↻</button></div>
         <div class="tiny muted">⛽ ${area}. Source: U.S. Energy Information Administration (updated weekly).</div>${where}${stale(f)}${F.error ? `<div class="tiny muted">${esc(F.error)}</div>` : ''}`;
     }
     const fc = $('#fuelcheck');
-    if (fc) fc.onclick = async () => { fc.disabled = true; await ctx.refreshFuel({ force: true, quiet: true }); drawFuel(); drawLog(); };
+    if (fc) fc.onclick = async () => { fc.disabled = true; await ctx.refreshFuel({ force: true, quiet: true }); if (!$('#autoprice')) return; drawFuel(); drawLog(); };
   };
   const stale = (f) => {
     if (!f?.week || (f.diesel.manual && f.gas.manual)) return '';
@@ -345,6 +347,7 @@ export function viewPricing(ctx) {
       if (!pick.length) return;
       const done = await ctx.applyPricing(pick, 'Auto pricing (you approved)');
       ctx.toast(`✓ ${done.length} price${done.length === 1 ? '' : 's'} updated`);
+      if (!$('#autoprice')) return; // left the page while saving
       unbind();
       viewPricing(ctx);
       document.getElementById('autoprice')?.scrollIntoView({ block: 'start' });
@@ -369,7 +372,9 @@ export function viewPricing(ctx) {
     const cost = 1000 * (1 + (Math.max(0, +P.overheadPct || 0) / 100));
     const m = Math.min(0.95, Math.max(0, (+P.targetMarginPct || 0) / 100));
     const price = cost / (1 - m);
-    $('#pexample').innerHTML = `Example: a job with <b>$1,000</b> of labor and equipment is quoted at about <b>${ctx.money(price)}</b>, leaving <b>${ctx.money(price - cost)}</b> profit after overhead.`;
+    const ex = $('#pexample');
+    if (!ex) return;
+    ex.innerHTML = `Example: a job with <b>$1,000</b> of labor and equipment is quoted at about <b>${ctx.money(price)}</b>, leaving <b>${ctx.money(price - cost)}</b> profit after overhead.`;
   };
   example();
   const unbind = bind(ctx, app, () => S.pricebook, () => ctx.savePricebook(), (path) => {
@@ -384,7 +389,7 @@ export function viewPricing(ctx) {
           const inp = document.querySelector(`[data-c="${c.path}"]`);
           if (inp && document.activeElement !== inp) inp.value = c.to;
         }
-        if (done.length) { drawLog(); ctx.toast(`Updated ${done.length} fuel-based cost${done.length === 1 ? '' : 's'}`); }
+        if (done.length && $('#autoprice')) { drawLog(); ctx.toast(`Updated ${done.length} fuel-based cost${done.length === 1 ? '' : 's'}`); }
       }, 900);
     }
     example();
@@ -394,6 +399,7 @@ export function viewPricing(ctx) {
   ctx.setLeaving(async () => { unbind(); await ctx.savePricebook(); });
   $('#reset').onclick = async () => {
     if (!(await ctx.ask('Reset all pricing settings to defaults?', { ok: 'Reset', danger: true }))) return;
+    if (!$('#autoprice')) return; // left the page while the question was open
     S.pricebook = structuredClone(DEFAULT_PRICEBOOK);
     await ctx.savePricebook();
     unbind();
